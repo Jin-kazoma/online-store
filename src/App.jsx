@@ -24,6 +24,13 @@ export default function App() {
   const [form, setForm] = useState(EMPTY_FORM);
 
   const [uploading, setUploading] = useState(false);
+  const [hoveredId, setHoveredId] = useState(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [selectedCategory, setSelectedCategory] = useState("");
+  const [showCategoryModal, setShowCategoryModal] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState("");
+  const [stockProduct, setStockProduct] = useState(null);
+  const [adjustment, setAdjustment] = useState("");
 
   // Sanitize: strip trailing slashes so we never build "//api/..."
 
@@ -227,7 +234,62 @@ export default function App() {
     }
   };
 
+  const handleAddCategory = async () => {
+    if (!newCategoryName.trim()) return alert("Enter a category name.");
+    try {
+      await fetchJson("/api/categories", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: newCategoryName.trim() }),
+      });
+      setNewCategoryName("");
+      fetchCategories();
+    } catch (err) {
+      alert("Could not add category (it may already exist): " + err.message);
+    }
+  };
+
+  const handleStockApply = async () => {
+    try {
+      const res = await fetch(
+        `${apiUrl}/api/products/${stockProduct.id}/stock`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ adjustment: Number(adjustment) }),
+        },
+      );
+      const data = await res.json();
+      if (!res.ok) return alert(data.error);
+      setStockProduct(null);
+      fetchProducts();
+    } catch (err) {
+      alert("Stock update failed: " + err.message);
+    }
+  };
+
+  const handleDelete = async (product) => {
+  if (!window.confirm(`Are you sure you want to delete "${product.name}"?`)) return;
+  try {
+    const res = await fetch(`${apiUrl}/api/products/${product.id}`, { method: 'DELETE' });
+    const data = await res.json();
+    if (!res.ok) return alert(data.error);
+    fetchProducts();
+  } catch (err) {
+    alert('Delete failed: ' + err.message);
+  }
+};
+
   const totalItems = cart.reduce((sum, item) => sum + item.cartQuantity, 0);
+
+  const filteredProducts = products.filter((p) => {
+    const matchesSearch = p.name
+      .toLowerCase()
+      .includes(searchQuery.toLowerCase());
+    const matchesCategory =
+      !selectedCategory || String(p.category_id) === selectedCategory;
+    return matchesSearch && matchesCategory;
+  });
 
   return (
     <div style={styles.app}>
@@ -242,31 +304,111 @@ export default function App() {
           <button style={styles.adminBtn} onClick={openAdd}>
             Add Product
           </button>
+
+          <button
+            style={styles.adminBtn}
+            onClick={() => setShowCategoryModal(true)}
+          >
+            Manage Categories
+          </button>
         </div>
       </header>
 
+      <div
+        style={{
+          display: "flex",
+          gap: "1rem",
+          padding: "1rem 2rem",
+          maxWidth: "1200px",
+          margin: "0 auto",
+        }}
+      >
+        <input
+          type="text"
+          placeholder="Search products..."
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          style={{
+            flex: 1,
+            padding: "0.8rem",
+            borderRadius: "2rem",
+            border: "1px solid #ddd",
+          }}
+        />
+        <select
+          value={selectedCategory}
+          onChange={(e) => setSelectedCategory(e.target.value)}
+          style={{
+            padding: "0.8rem",
+            borderRadius: "2rem",
+            border: "1px solid #ddd",
+          }}
+        >
+          <option value="">All Categories</option>
+          {categories.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+      </div>
+
       <main style={styles.grid}>
-        {products.map((p) => (
-          <div key={p.id} style={styles.card}>
-            <img src={p.image_url} alt={p.name} style={styles.image} />
+        {filteredProducts.length === 0 ? (
+          <p
+            style={{
+              gridColumn: "1 / -1",
+              textAlign: "center",
+              color: "#888",
+              padding: "2rem",
+            }}
+          >
+            No products found.
+          </p>
+        ) : (
+          filteredProducts.map((p) => (
+            <div
+              key={p.id}
+              style={{
+                ...styles.card,
+                transform: hoveredId === p.id ? "scale(1.05)" : "scale(1)",
+              }}
+              onMouseEnter={() => setHoveredId(p.id)}
+              onMouseLeave={() => setHoveredId(null)}
+            >
+              <img src={p.image_url} alt={p.name} style={styles.image} />
+              <span style={styles.category}>
+                {p.category || "Uncategorized"}
+              </span>
+              <h3 style={styles.productName}>{p.name}</h3>
+              <p style={styles.price}>${p.price}</p>
+              <p style={styles.stock}>In stock: {p.quantity}</p>
+              <button style={styles.button} onClick={() => addToCart(p)}>
+                Add to Cart
+              </button>
+              <button style={styles.editBtn} onClick={() => openEdit(p)}>
+                Edit
+              </button>
+              <button
+                style={styles.editBtn}
+                onClick={() => {
+                  setStockProduct(p);
+                  setAdjustment("");
+                }}
+              >
+                Stock
+              </button>
 
-            <span style={styles.category}>{p.category || "Uncategorized"}</span>
+                <button style={styles.editBtn} onClick={() => handleDelete(p)}>
+                   Delete
+                </button>
 
-            <h3 style={styles.productName}>{p.name}</h3>
-
-            <p style={styles.price}>${p.price}</p>
-
-            <p style={styles.stock}>In stock: {p.quantity}</p>
-
-            <button style={styles.button} onClick={() => addToCart(p)}>
-              Add to Cart
-            </button>
-
-            <button style={styles.editBtn} onClick={() => openEdit(p)}>
-              Edit
-            </button>
-          </div>
-        ))}
+              <span style={styles.badge}>
+                ID: {p.id} | Category ID: {p.category_id ?? "None"}
+              </span>
+            </div>
+          ))
+        )}
       </main>
 
       {cart.length > 0 && (
@@ -389,6 +531,65 @@ export default function App() {
           </div>
         </div>
       )}
+
+      {showCategoryModal && (
+        <div style={styles.modalBg} onClick={() => setShowCategoryModal(false)}>
+          <div style={styles.modal} onClick={(e) => e.stopPropagation()}>
+            <h2 style={{ marginTop: 0 }}>Manage Categories</h2>
+            <input
+              style={styles.input}
+              value={newCategoryName}
+              onChange={(e) => setNewCategoryName(e.target.value)}
+              placeholder="New category name"
+            />
+            <div style={{ display: "flex", gap: "0.6rem", marginTop: "1rem" }}>
+              <button style={styles.saveBtn} onClick={handleAddCategory}>
+                Add Category
+              </button>
+              <button
+                style={styles.cancelBtn}
+                onClick={() => setShowCategoryModal(false)}
+              >
+                Close
+              </button>
+            </div>
+            <ul>
+              {categories.map((c) => (
+                <li key={c.id}>{c.name}</li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
+
+      {stockProduct && (
+        <div style={styles.modalBg} onClick={() => setStockProduct(null)}>
+          <div style={styles.modal} onClick={(e) => e.stopPropagation()}>
+            <h2 style={{ marginTop: 0 }}>Adjust Stock</h2>
+            <p>{stockProduct.name}</p>
+            <p>Current stock: {stockProduct.quantity}</p>
+            <input
+              type="number"
+              style={styles.input}
+              value={adjustment}
+              onChange={(e) => setAdjustment(e.target.value)}
+              placeholder="e.g. 10 or -5"
+            />
+            <div style={{ display: "flex", gap: "0.6rem", marginTop: "1rem" }}>
+              <button style={styles.saveBtn} onClick={handleStockApply}>
+                Apply
+              </button>
+              <button
+                style={styles.cancelBtn}
+                onClick={() => setStockProduct(null)}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
     </div>
   );
 }
@@ -402,7 +603,8 @@ const styles = {
   },
 
   header: {
-    background: "linear-gradient(90deg, #ff6b6b, #feca57, #48dbfb)",
+    // background: "linear-gradient(90deg, #ff6b6b, #feca57, #48dbfb)",
+    background: "linear-gradient(90deg, #8e2de2, #ff6ec4)",
     padding: "2rem",
     textAlign: "center",
     color: "#fff",
@@ -457,6 +659,7 @@ const styles = {
     flexDirection: "column",
     alignItems: "center",
     gap: "0.4rem",
+    transition: "transform 0.2s ease",
   },
 
   image: {
@@ -509,6 +712,14 @@ const styles = {
     fontWeight: "bold",
     cursor: "pointer",
     fontSize: "0.8rem",
+    badge: {
+      fontSize: "0.7rem",
+      color: "#8e2de2",
+      background: "#f3e8ff",
+      padding: "0.2rem 0.7rem",
+      borderRadius: "1rem",
+      marginTop: "0.4rem",
+    },
   },
 
   cartBar: {
